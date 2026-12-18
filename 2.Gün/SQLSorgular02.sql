@@ -4,6 +4,12 @@
 
 -- Neler yapabiliriz. Belirli bir satır aralığındaki verilerin istatistiksel hesaplanması gibi analitik veri işlemleri yapabiliriz.
 
+-- 1. 10 2.10 -> 1
+-- 2. 12 12 12 -> 3  RANK
+-- 1. 10 10 -> 1
+-- 2  12 12 12 -> 2 DENSE RANK
+-- 3. 10 1 10 2 -> 12 -> 3 12 -> 4 ROW_NUMBER 
+
 -- Sıralama Fonkisyonları (ROW_NUMBER, RANK, DENSE_RANK)
 -- Analitik Fonkisyonlar (FIRST_VALUE, LAST_VALUE,LEAD,LAG, PERCENT_RANK,CUME_DIST)
 -- AGGERAGATE Fonkisyonlar (SUM,AVG,MAX,MIN)
@@ -63,7 +69,7 @@ s.CustomerID,
 s.TotalDue,
 ROW_NUMBER() OVER (PARTITION BY s.CustomerID ORDER BY OrderDate ASC) AS ORDER_NUMBER
 FROM Sales.SalesOrderHeader s)
-SELECT CustomerID,COUNT(ORDER_NUMBER) FROM Rapor GROUP BY CustomerID
+SELECT * FROM Rapor
 
 
 -- 2013 yılına ait günlük satış toplamları ve kümülatif müşterilerin 2013 yılındaki harcamalarının toplamı
@@ -602,6 +608,8 @@ ID  INT PRIMARY KEY IDENTITY(1,1) NOT NULL,
 FirstName NVARCHAR(20) NOT NULL,
 LastName NVARCHAR(20) NOT NULL
 )
+
+SELECT * FROM TEST_TABLE
 
 ALTER TABLE TEST_TABLE
 ADD City NVARCHAR(50)
