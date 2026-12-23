@@ -558,3 +558,124 @@ SELECT * FROM Sales.ShoppingCartItem
 -- Procedure sadece sipariþ görevini yaptý. 
 -- Trigger ise sipariþ sonrasý stok güncelleme ve sepet temizleme iþlemini üstlendi. 
 EXEC  dbo.spSubmitOrderV2 1030,'Aslý'
+
+
+
+-- Tabloya yapýlan iþlemin iþlem takibi açýsýndan hangi tipte bir iþlem olduðunu auditleyelim
+-- Triggerlar vasýtasý ile IF Update gibi yapýlar kullanarak, tablodaki bir sutunun update olduðunu yakalayabiliriz
+
+GO
+CREATE TABLE Products_History(
+ID INT IDENTITY(1,1) PRIMARY KEY  NOT NULL,
+Aciklama NVARCHAR(200) NOT NULL,
+ÝslemTipi NVARCHAR(20) NOT NULL, -- Ýþlem Tipi Delete, Update, Insert
+DegisenAlanlar NVARCHAR(200) NOT NULL, -- Son güncellenen alanlar ({oldPrice:50}, {oldStock:5})
+UrunId INT NOT NULL, -- Hangi ürüne ait olduðu
+)
+
+
+GO
+CREATE OR ALTER TRIGGER TG_Products_Audit ON Products
+AFTER INSERT,DELETE,UPDATE
+AS
+BEGIN
+
+  DECLARE @UpdatedPrice DECIMAL(16,2)
+  DECLARE @UpdatedStock INT
+  DECLARE @UrunId INT
+
+  -- En güncel deðer Inserted tablosundadýr
+  SELECT @UrunId=i.ID,@UpdatedPrice=i.UnitPrice,@UpdatedStock=i.Stock FROM inserted i -- yeni güncellenmiþ veriler
+
+
+  DECLARE @OldPrice DECIMAL(16,2)
+  DECLARE @OldStock INT
+
+  SELECT @UrunId=i.ID,@OldPrice=i.UnitPrice,@OldStock=i.Stock FROM deleted i -- eski güncel olmayan bilgiler
+
+  IF EXISTS(SELECT * from inserted) AND EXISTS(Select * from deleted)
+  BEGIN
+	 PRINT 'Bu bir Update iþlemi'
+
+
+	 IF UPDATE(UnitPrice) AND UPDATE(Stock) 
+	 BEGIN
+	    INSERT INTO Products_History(Aciklama,ÝslemTipi,DegisenAlanlar,UrunId) VALUES('Ürün Fiyat ve Stok Deðiþimi','UPDATE','{"UpdatedPrice":"'+CAST(@UpdatedPrice AS nvarchar(20))+'","UpdatedStock":"'+CAST(@UpdatedStock AS nvarchar(20))+'"},"OldStock":"'+CAST(@OldStock AS nvarchar(20))+'","OldPrice":"'+CAST(@OldPrice AS nvarchar(20))+'"}',@UrunId)
+	 END
+	 ELSE
+	 BEGIN
+     IF UPDATE(UnitPrice)  -- Fiyat güncelleme
+	 BEGIN
+		INSERT INTO Products_History(Aciklama,ÝslemTipi,DegisenAlanlar,UrunId) VALUES('Ürün Fiyat Deðiþimi','UPDATE','{"UpdatedPrice":"'+CAST(@UpdatedPrice AS nvarchar(20))+'","OldPrice":"'+CAST(@OldPrice AS nvarchar(20))+'"}',@UrunId)
+	 END
+
+
+	 IF UPDATE(Stock) -- Stock güncelleme
+	 BEGIN
+		INSERT INTO Products_History(Aciklama,ÝslemTipi,DegisenAlanlar,UrunId) VALUES('Ürün Stok Deðiþimi','UPDATE','{"UpdatedStock":"'+CAST(@UpdatedStock AS nvarchar(20))+'","OldStock":"'+CAST(@OldStock AS nvarchar(20))+'"}',@UrunId)
+	  END
+	END
+   
+  END
+  ELSE IF EXISTS (SELECT * FROM inserted)
+  BEGIN
+    PRINT 'Bu bir insert iþlemidir'
+	
+	DECLARE @Json NVARCHAR(MAX);
+
+	SELECT @Json = (
+		SELECT *
+		FROM inserted
+		FOR JSON PATH
+	);
+
+
+	INSERT INTO Products_History(Aciklama,ÝslemTipi,DegisenAlanlar,UrunId) VALUES('Yeni Kayýt Giriþi','INSERT',@Json,@UrunId)
+  END
+  ELSE 
+  BEGIN
+    PRINT 'Bu bir delete iþlemidir'
+
+	DECLARE @DeletedJson NVARCHAR(MAX);
+
+	SELECT @DeletedJson = (
+		SELECT *
+		FROM deleted
+		FOR JSON PATH
+	);
+
+	INSERT INTO Products_History(Aciklama,ÝslemTipi,DegisenAlanlar,UrunId) VALUES('Kayýt Silindi','DELETE',@DeletedJson,@UrunId)
+
+  END
+END
+
+-- TEST CASE
+
+INSERT INTO Products(ProductName,UnitPrice,Stock) VALUES('Filtre Kahve 250gr',125,500) -- düzgün çalýþtý
+DELETE FROM Products WHERE ProductName LIKE 'Filtre Kahve%' -- delete düzgün çalýþtý
+UPDATE Products SET Stock+=5 WHERE ID = 10 -- update iþleminde doðru yakalýyor.
+
+
+-- AUDIT TABLOSU Products_History
+SELECT * FROM Products
+
+
+-- TEST CASELERÝ
+
+-- Stock Update durumu
+UPDATE Products SET Stock-=15 WHERE ID = 10 -- update iþleminde doðru yakalýyor.
+-- Fiyat Update durumu
+UPDATE Products SET UnitPrice+=50 WHERE ID = 10 -- update iþleminde doðru yakalýyor.
+-- Price, Stock Update durumu
+UPDATE Products SET UnitPrice+=50,Stock-=20 WHERE ID = 10 -- update iþleminde doðru yakalýyor.
+-- Silme
+DELETE FROM Products WHERE ID=10
+-- Kayýt Giriþ Testi
+INSERT INTO Products(ProductName,UnitPrice,Stock) VALUES('Filtre Kahve 250gr',125,500) -- düzgün çalýþtý
+
+DELETE  FROM Products_History
+SELECT * FROM Products WHERE ID=10
+SELECT * FROM Products_History
+
+SELECT * FROM Products FOR JSON PATH
+
